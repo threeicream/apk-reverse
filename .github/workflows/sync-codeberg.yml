@@ -1,4 +1,4 @@
-name: Sync from Codeberg
+name: Sync from 42git
 
 on:
   schedule:
@@ -24,11 +24,26 @@ jobs:
           fetch-depth: 0
           ssh-key: ${{ secrets.CODEBERG_SYNC_SSH_KEY }}
 
-      - name: Merge Codeberg main
+      - name: Fetch 42git main
+        shell: bash
+        env:
+          UPSTREAM_42GIT_AUTH: ${{ secrets.UPSTREAM_42GIT_AUTH }}
+        run: |
+          if [[ -z "$UPSTREAM_42GIT_AUTH" ]]; then
+            echo '::error::Set the UPSTREAM_42GIT_AUTH repository secret to your 42git username and read token.'
+            exit 1
+          fi
+          encoded_auth=$(printf %s "$UPSTREAM_42GIT_AUTH" | base64 -w 0)
+          printf '::add-mask::%s\n' "$encoded_auth"
+          export UPSTREAM_AUTH_HEADER="Authorization: Basic $encoded_auth"
+          git -c http.followRedirects=false \
+            --config-env=http.https://git.42x.shop/tl0/apk-reverse-backup.git.extraHeader=UPSTREAM_AUTH_HEADER \
+            fetch --no-tags https://git.42x.shop/tl0/apk-reverse-backup.git main
+
+      - name: Merge and push main
         shell: bash
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git fetch --no-tags https://codeberg.org/dabao1955/apk-reverse.git main
           git merge --no-edit FETCH_HEAD
           git push origin HEAD:refs/heads/main
