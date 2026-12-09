@@ -16,7 +16,7 @@ jobs:
   sync:
     if: github.repository == 'threeicream/apk-reverse'
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 70
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -36,9 +36,23 @@ jobs:
           encoded_auth=$(printf %s "$UPSTREAM_42GIT_AUTH" | base64 -w 0)
           printf '::add-mask::%s\n' "$encoded_auth"
           export UPSTREAM_AUTH_HEADER="Authorization: Basic $encoded_auth"
-          git -c http.followRedirects=false \
-            --config-env=http.https://git.42x.shop/tl0/apk-reverse-backup.git.extraHeader=UPSTREAM_AUTH_HEADER \
-            fetch --no-tags https://git.42x.shop/tl0/apk-reverse-backup.git main
+          fetch_upstream() {
+            LC_ALL=C git -c http.followRedirects=false \
+              --config-env=http.https://git.42x.shop/tl0/apk-reverse-backup.git.extraHeader=UPSTREAM_AUTH_HEADER \
+              fetch --no-tags https://git.42x.shop/tl0/apk-reverse-backup.git main
+          }
+
+          fetch_status=0
+          fetch_output=$(fetch_upstream 2>&1) || fetch_status=$?
+          printf '%s\n' "$fetch_output"
+          if (( fetch_status != 0 )); then
+            if ! grep -Eq "^fatal: unable to access '.+': The requested URL returned error: 429$" <<< "$fetch_output"; then
+              exit "$fetch_status"
+            fi
+            echo '::warning::42git returned HTTP 429. Retrying the fetch once in one hour.'
+            sleep 3600
+            fetch_upstream
+          fi
 
       - name: Merge and push main
         shell: bash
